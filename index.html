@@ -87,7 +87,6 @@ label.check { display: inline-flex; align-items: center; gap: 6px; padding: 0 4p
 .seg.sm button { padding: 2px 8px; font-size: 12px; }
 .bars .row.click > * { cursor: pointer; }
 .bars .row.click:hover .n { text-decoration: underline; }
-.more { margin-top: 10px; font-size: 12px; padding: 3px 9px; }
 dl.records { display: grid; grid-template-columns: auto 1fr; gap: 6px 14px; margin: 0; }
 dl.records dt { color: var(--text-2); }
 dl.records dd { margin: 0; }
@@ -187,7 +186,7 @@ const EARTH_MI = 24901, MOON_MI = 238855, KM = 1.609344;
 // y0, y1: the selected year range ('' = open-ended, so a range reaching the first or last year stays open).
 const state = { y0: '', y1: '', airline: '', airport: '', planned: false, q: '',
   sort: { key: 'date', dir: -1 }, units: localStorage.getItem('units') || 'mi',
-  mapMode: localStorage.getItem('mapMode') || 'flat', expanded: {},
+  mapMode: localStorage.getItem('mapMode') || 'flat',
   by: { airlines: localStorage.getItem('by.airlines') || 'flights', planes: localStorage.getItem('by.planes') || 'flights',
     years: localStorage.getItem('by.years') || 'flights' } };
 let FLIGHTS = [], AIRPORTS = new Map(), WORLD = null, WORLD_LO = null;
@@ -365,11 +364,11 @@ function renderCharts(list) {
 }
 
 /* ---------- bar lists ---------- */
-function barList(sel, id, items, opts = {}) {
+// Top 10 of a ranked list.
+function barList(sel, items, opts = {}) {
   const el = d3.select(sel).html('');
   if (!items.length) { el.append('div').attr('class', 'muted').text('No flights'); return; }
-  const limit = opts.limit || 10, open = state.expanded[id];
-  const shown = open ? items : items.slice(0, limit), max = items[0].value;
+  const shown = items.slice(0, 10), max = items[0].value;
   const rows = el.append('div').attr('class', 'bars').selectAll('div').data(shown).join('div')
     .attr('class', 'row' + (opts.onClick ? ' click' : ''));
   rows.append('div').attr('class', 'n').attr('title', d => d.label + (d.sub ? ' · ' + d.sub : ''))
@@ -380,21 +379,18 @@ function barList(sel, id, items, opts = {}) {
   rows.append('div').attr('class', 't').append('i').style('width', d => (d.value / max * 100) + '%');
   rows.append('div').attr('class', 'c').text(d => num(d.value));
   if (opts.onClick) rows.on('click', (ev, d) => opts.onClick(d));
-  if (items.length > limit) el.append('button').attr('class', 'more')
-    .text(open ? 'Show fewer' : `Show all ${items.length}`)
-    .on('click', () => { state.expanded[id] = !open; render(); });
 }
 
 function renderLists(list) {
-  barList('#l-airports', 'airports', count(list, f => [f.from, f.to]).map(d => ({ ...d, label: apLabel(d.key), sub: d.key })),
+  barList('#l-airports', count(list, f => [f.from, f.to]).map(d => ({ ...d, label: apLabel(d.key), sub: d.key })),
     { onClick: d => { state.airport = state.airport === d.key ? '' : d.key; sync(); } });
   // Top airlines and Aircraft can rank by number of flights or by distance flown (in the chosen unit).
   const by = id => state.by[id] === 'dist' ? f => (state.units === 'km' ? f.mi * KM : f.mi) : undefined;
-  barList('#l-airlines', 'airlines', count(list, f => f.airline, by('airlines')).map(d => ({ ...d, label: d.key })),
+  barList('#l-airlines', count(list, f => f.airline, by('airlines')).map(d => ({ ...d, label: d.key })),
     { onClick: d => { state.airline = state.airline === d.key ? '' : d.key; sync(); } });
   // Flights without a plane type go last, whatever their count.
   const planes = count(list, f => f.family || 'Not recorded', by('planes'));
-  barList('#l-planes', 'planes', [...planes.filter(d => d.key !== 'Not recorded'), ...planes.filter(d => d.key === 'Not recorded')].map(d => ({ ...d, label: d.key })));
+  barList('#l-planes', [...planes.filter(d => d.key !== 'Not recorded'), ...planes.filter(d => d.key === 'Not recorded')].map(d => ({ ...d, label: d.key })));
 }
 
 function renderRecords(list) {
