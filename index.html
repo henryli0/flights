@@ -27,6 +27,7 @@ body { margin: 0; background: var(--bg); color: var(--text);
 main { max-width: 1280px; margin: 0 auto; padding: 20px 20px 60px; }
 header { display: flex; align-items: baseline; gap: 12px; flex-wrap: wrap; margin-bottom: 12px; }
 h1 { font-size: 22px; margin: 0; font-weight: 650; }
+h1 .years { font-weight: 400; color: var(--text-2); }
 h2 { font-size: 13px; margin: 0 0 10px; font-weight: 600; color: var(--text-2);
   text-transform: uppercase; letter-spacing: .04em; }
 .muted { color: var(--text-2); }
@@ -67,7 +68,7 @@ label.check { display: inline-flex; align-items: center; gap: 6px; padding: 0 4p
 .airport { fill: var(--text); stroke: var(--surface); cursor: pointer; }
 .airport.sel { fill: var(--accent); }
 .path-flat { vector-effect: non-scaling-stroke; }
-.grid2 { display: grid; grid-template-columns: 2fr 1fr 1fr; gap: 10px; margin-bottom: 10px; }
+.yearrow { margin-bottom: 10px; }
 .grid3 { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; margin-bottom: 10px; }
 .cols svg { display: block; width: 100%; height: 170px; overflow: visible; }
 .cols rect.bar { fill: var(--series); }
@@ -107,17 +108,16 @@ tr.planned td { color: var(--text-2); font-style: italic; }
 #error { padding: 40px; text-align: center; }
 /* Public build (scripts/build_public.py): no flight table, weekday chart or planned flights. */
 body.public .private { display: none !important; }
-body.public .grid2 { grid-template-columns: 2fr 1fr; }
 @media (max-width: 900px) {
   .kpis { grid-template-columns: repeat(3, 1fr); }
-  .grid2, .grid3 { grid-template-columns: 1fr; }
+  .grid3 { grid-template-columns: 1fr; }
 }
 </style>
 </head>
 <body>
 <main>
   <header>
-    <h1>Flight log</h1>
+    <h1>Flight log <span class="years" id="years"></span></h1>
     <span class="muted" id="source"></span>
   </header>
 
@@ -150,10 +150,8 @@ body.public .grid2 { grid-template-columns: 2fr 1fr; }
     </div>
   </section>
 
-  <section class="grid2">
+  <section class="yearrow">
     <div class="card cols"><h2>Flights per year</h2><svg id="c-year"></svg></div>
-    <div class="card cols"><h2>By month</h2><svg id="c-month"></svg></div>
-    <div class="card cols private"><h2>By weekday</h2><svg id="c-dow"></svg></div>
   </section>
 
   <section class="grid3">
@@ -196,11 +194,10 @@ const WORLD_URL = 'vendor/countries-50m.json';
 // Set by scripts/build_public.py: { flights: CSV text, airports: CSV text, world: topojson, updated }.
 const EMBED = window.FLIGHT_DATA;
 if (EMBED) document.body.classList.add('public');
-const MONTHS = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
-const DOW = ['Mon','Tue','Wed','Thu','Fri','Sat','Sun'];
 const EARTH_MI = 24901, MOON_MI = 238855, KM = 1.609344;
 
-const state = { year: '', airline: '', airport: '', planned: false, q: '',
+// y0, y1: the selected year range ('' = open-ended, so a range reaching the first or last year stays open).
+const state = { y0: '', y1: '', airline: '', airport: '', planned: false, q: '',
   sort: { key: 'date', dir: -1 }, units: localStorage.getItem('units') || 'mi',
   mapMode: localStorage.getItem('mapMode') || 'flat', expanded: {},
   by: { airlines: localStorage.getItem('by.airlines') || 'flights', planes: localStorage.getItem('by.planes') || 'flights' } };
@@ -261,8 +258,7 @@ function parse(csvText) {
     let min = (h || 0) * 60 + (m || 0);
     // Recorded durations are placeholders on some rows; estimate when the distance disagrees.
     if (!min || (!actual && mi && Math.abs(csvMi - mi) / mi > 0.15)) min = 30 + mi / 500 * 60;
-    const d = new Date(date + 'T12:00:00');
-    return { date, time, year: date.slice(0, 4), month: +date.slice(5, 7) - 1, dow: (d.getDay() + 6) % 7,
+    return { date, time, year: date.slice(0, 4),
       from: r.From, to: r.To, fromA: from, toA: to, flight: r.Flight_Number, airline: r.Airline || 'Unknown',
       plane: planeName(r.Plane), family: planeFamily(planeName(r.Plane)),
       mi, min, planned: date > today };
@@ -272,9 +268,22 @@ function parse(csvText) {
 function filtered(skip) {
   return FLIGHTS.filter(f =>
     (state.planned || !f.planned) &&
-    (skip === 'year' || !state.year || f.year === state.year) &&
+    (skip === 'year' || inYears(f.year)) &&
     (!state.airline || f.airline === state.airline) &&
     (!state.airport || f.from === state.airport || f.to === state.airport));
+}
+
+const inYears = y => (!state.y0 || y >= state.y0) && (!state.y1 || y <= state.y1);
+const yearsOn = () => !!(state.y0 || state.y1);
+// First and last year that can be selected (flown flights, plus planned ones when shown).
+function yearBounds() {
+  const ys = FLIGHTS.filter(f => state.planned || !f.planned).map(f => f.year);
+  return [d3.min(ys) || '', d3.max(ys) || ''];
+}
+function setYears(a, b) {
+  const [lo, hi] = yearBounds();
+  if (a > b) [a, b] = [b, a];
+  state.y0 = a <= lo ? '' : a; state.y1 = b >= hi ? '' : b;
 }
 
 const apLabel = c => { const a = AIRPORTS.get(c); return a ? a.city : c; };
@@ -342,7 +351,7 @@ function colChart(sel, data, onClick) {
   g.append('text').attr('x', d => x(d.label) + x.bandwidth() / 2).attr('y', H - 5)
     .attr('text-anchor', 'middle').text((d, i) => i % every === 0 ? d.short || d.label : '');
   g.on('mousemove', (ev, d) => showTip(ev, d.tip)).on('mouseleave', hideTip);
-  if (onClick) g.on('click', (ev, d) => onClick(d));
+  if (onClick) g.on('click', (ev, d) => onClick(d, ev));
 }
 
 function renderCharts(list) {
@@ -350,12 +359,16 @@ function renderCharts(list) {
   const years = d3.range(+d3.min(byYearAll, f => f.year) || 0, (+d3.max(byYearAll, f => f.year) || 0) + 1).map(String);
   const yr = d3.rollup(byYearAll, v => ({ n: v.length, mi: d3.sum(v, f => f.mi) }), f => f.year);
   colChart('#c-year', byYearAll.length ? years.map(y => ({
-    label: y, short: "'" + y.slice(2), value: yr.get(y)?.n || 0, off: state.year && state.year !== y,
+    label: y, short: "'" + y.slice(2), value: yr.get(y)?.n || 0, off: yearsOn() && !inYears(y),
     tip: `${y}\n${yr.get(y)?.n || 0} flights · ${dist(yr.get(y)?.mi || 0)}` })) : [],
-    d => { state.year = state.year === d.label ? '' : d.label; sync(); });
-  const mo = d3.rollup(list, v => v.length, f => f.month), dw = d3.rollup(list, v => v.length, f => f.dow);
-  colChart('#c-month', MONTHS.map((l, i) => ({ label: l, short: l[0], value: mo.get(i) || 0, tip: `${l}: ${mo.get(i) || 0} flights` })));
-  colChart('#c-dow', DOW.map((l, i) => ({ label: l, short: l[0], value: dw.get(i) || 0, tip: `${l}: ${dw.get(i) || 0} flights` })));
+    (d, ev) => {
+      // Click: just that year (again: all years). Shift-click: stretch the selected range to that year.
+      const [lo, hi] = yearBounds(), e0 = state.y0 || lo, e1 = state.y1 || hi, y = d.label;
+      if (ev.shiftKey && yearsOn()) setYears(y < e0 ? y : e0, y > e1 ? y : e1);
+      else if (yearsOn() && e0 === y && e1 === y) setYears(lo, hi);
+      else setYears(y, y);
+      sync();
+    });
 }
 
 /* ---------- bar lists ---------- */
@@ -464,6 +477,28 @@ function initMap() {
     map.proj.rotate([r[0] + ev.dx * s, Math.max(-85, Math.min(85, r[1] - ev.dy * s))]); drawGeo();
   }));
   setProjection();
+  initSpin();
+}
+// Globe mode: after 5 s without interaction (dragging, zooming, clicking; hovering doesn't count), spin slowly eastward, tilted so the North Pole shows.
+// Interacting stops it; it eases back in when it restarts.
+const SPIN = { idle: 5000, speed: 8, tilt: -30, ramp: 2000 };   // speed in degrees a second; tilt = −(latitude at the centre)
+function initSpin() {
+  if (matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+  let last = performance.now(), prev = null, since = null;
+  const wake = () => { last = performance.now(); since = null; };
+  for (const ev of ['pointerdown', 'wheel', 'touchstart'])
+    document.querySelector('.mapcard').addEventListener(ev, wake, { passive: true });
+  document.querySelector('#mapmode').addEventListener('click', wake);
+  d3.timer(() => {
+    const now = performance.now(), dt = prev === null ? 0 : Math.min(now - prev, 100) / 1000;
+    prev = now;
+    if (state.mapMode !== 'globe' || document.hidden || now - last < SPIN.idle) return;
+    if (since === null) since = now;
+    const ease = Math.min(1, (now - since) / SPIN.ramp);
+    const [l, p] = map.proj.rotate();
+    map.proj.rotate([l + SPIN.speed * ease * dt, p + (SPIN.tilt - p) * Math.min(1, dt * 0.8 * ease)]);
+    drawGeo();
+  });
 }
 function setProjection() {
   const flat = state.mapMode === 'flat';
@@ -570,7 +605,11 @@ function fillSelect(sel, allLabel, options, value) {
 function sync() {
   const base = FLIGHTS.filter(f => state.planned || !f.planned);
   const withN = (items, label) => items.map(d => [d.key, `${label ? label(d.key) : d.key} (${d.value})`]);
-  fillSelect('#f-year', 'All years', withN(count(base, f => f.year).sort((a, b) => b.key - a.key)), state.year);
+  // A multi-year range (shift-click on the per-year chart) shows as an extra dropdown entry.
+  const [lo, hi] = yearBounds(), e0 = state.y0 || lo, e1 = state.y1 || hi;
+  const yearOpts = withN(count(base, f => f.year).sort((a, b) => b.key - a.key));
+  const multi = yearsOn() && e0 !== e1;
+  fillSelect('#f-year', 'All years', multi ? [['range', `${e0}–${e1}`], ...yearOpts] : yearOpts, !yearsOn() ? '' : multi ? 'range' : e0);
   fillSelect('#f-airline', 'All airlines', withN(count(base, f => f.airline)), state.airline);
   $('#f-planned').checked = state.planned;
   const chips = d3.select('#chips').html('');
@@ -579,7 +618,7 @@ function sync() {
     c.append('span').text(`Airport: ${apLabel(state.airport)} (${state.airport})`);
     c.append('button').attr('aria-label', 'Clear airport filter').text('×').on('click', () => { state.airport = ''; sync(); });
   }
-  $('#reset').hidden = !(state.year || state.airline || state.airport);
+  $('#reset').hidden = !(yearsOn() || state.airline || state.airport);
   d3.selectAll('#units button').attr('aria-pressed', function () { return this.dataset.u === state.units; });
   d3.selectAll('.by').each(function () {
     const id = this.dataset.list;
@@ -595,10 +634,15 @@ function render() {
   if (!EMBED) renderTable(list);
 }
 
-for (const [id, key] of [['#f-year', 'year'], ['#f-airline', 'airline']])
-  $(id).addEventListener('change', e => { state[key] = e.target.value; sync(); });
+$('#f-airline').addEventListener('change', e => { state.airline = e.target.value; sync(); });
+$('#f-year').addEventListener('change', e => {
+  const v = e.target.value;
+  if (v === 'range') return;
+  if (v) setYears(v, v); else state.y0 = state.y1 = '';
+  sync();
+});
 $('#f-planned').addEventListener('change', e => { state.planned = e.target.checked; sync(); });
-$('#reset').addEventListener('click', () => { Object.assign(state, { year: '', airline: '', airport: '' }); sync(); });
+$('#reset').addEventListener('click', () => { Object.assign(state, { y0: '', y1: '', airline: '', airport: '' }); sync(); });
 $('#q').addEventListener('input', e => { state.q = e.target.value; renderTable(filtered()); });
 $('#units').addEventListener('click', e => { if (e.target.dataset.u) { state.units = e.target.dataset.u; localStorage.setItem('units', state.units); sync(); } });
 document.querySelectorAll('.by').forEach(el => el.addEventListener('click', e => {
@@ -613,10 +657,14 @@ let rz; addEventListener('resize', () => { clearTimeout(rz); rz = setTimeout(() 
 
 /* ---------- load ---------- */
 (async function () {
+  const showYears = () => {
+    const ys = FLIGHTS.filter(f => !f.planned).map(f => f.year);
+    if (ys.length) $('#years').textContent = `(${d3.min(ys)}–${d3.max(ys)})`;
+  };
   try {
     if (EMBED) {
       for (const a of d3.csvParse(EMBED.airports)) AIRPORTS.set(a.Code, { code: a.Code, city: a.City, country: a.Country, lat: +a.Lat, lon: +a.Lon });
-      FLIGHTS = parse(EMBED.flights);
+      FLIGHTS = parse(EMBED.flights); showYears();
       $('#source').textContent = `Updated ${EMBED.updated}`;
       initMap(); sync();
       const t = EMBED.world;
@@ -627,7 +675,7 @@ let rz; addEventListener('resize', () => { clearTimeout(rz); rz = setTimeout(() 
     const [apText, res] = await Promise.all([fetch('airports.csv').then(r => r.text()), fetch('flights.csv')]);
     if (!res.ok) throw new Error('Could not load flights.csv. Start the viewer with: python3 -I viewer/serve.py');
     for (const a of d3.csvParse(apText)) AIRPORTS.set(a.Code, { code: a.Code, city: a.City, country: a.Country, lat: +a.Lat, lon: +a.Lon });
-    FLIGHTS = parse(await res.text());
+    FLIGHTS = parse(await res.text()); showYears();
     const missing = [...new Set(FLIGHTS.flatMap(f => [f.fromA ? null : f.from, f.toA ? null : f.to]).filter(Boolean))];
     const flown = FLIGHTS.filter(f => !f.planned).length;
     $('#source').textContent = `${res.headers.get('X-Source-File') || 'flights.csv'} · ${flown} flown, ${FLIGHTS.length - flown} planned`
