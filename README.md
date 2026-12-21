@@ -1,2 +1,4 @@
 # flights
-My flight history map (henry.li/flights). Generated; don't edit.
+
+The page at https://henry.li/flights/. Generated from a private repository by
+`scripts/deploy_public.sh`; changes made here are overwritten on the next deploy.
