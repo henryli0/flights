@@ -53,9 +53,6 @@ label.check { display: inline-flex; align-items: center; gap: 6px; padding: 0 4p
 .mapcard { padding: 0; overflow: hidden; position: relative; margin-bottom: 10px; }
 #map { display: block; width: 100%; height: auto; background: var(--surface); touch-action: none; cursor: grab; }
 .mapctl { position: absolute; top: 10px; right: 10px; display: flex; gap: 6px; }
-.maplegend { position: absolute; left: 12px; bottom: 10px; font-size: 12px; color: var(--text-2);
-  display: flex; gap: 14px; align-items: center; pointer-events: none; }
-.maplegend svg { width: 26px; height: 8px; background: none; }
 .sphere { fill: var(--ocean); stroke: var(--border); }
 .land { fill: var(--land); stroke: none; }
 .visited { fill: var(--land-visited); stroke: none; }
@@ -68,7 +65,7 @@ label.check { display: inline-flex; align-items: center; gap: 6px; padding: 0 4p
 .airport { fill: var(--text); stroke: var(--surface); cursor: pointer; }
 .airport.sel { fill: var(--accent); }
 .path-flat { vector-effect: non-scaling-stroke; }
-.yearrow { margin-bottom: 10px; }
+.yearrow { display: grid; grid-template-columns: 2fr 1fr; gap: 10px; margin-bottom: 10px; }
 .grid3 { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; margin-bottom: 10px; }
 .cols svg { display: block; width: 100%; height: 170px; overflow: visible; }
 .cols rect.bar { fill: var(--series); }
@@ -110,7 +107,7 @@ tr.planned td { color: var(--text-2); font-style: italic; }
 body.public .private { display: none !important; }
 @media (max-width: 900px) {
   .kpis { grid-template-columns: repeat(3, 1fr); }
-  .grid3 { grid-template-columns: 1fr; }
+  .yearrow, .grid3 { grid-template-columns: 1fr; }
 }
 </style>
 </head>
@@ -143,15 +140,13 @@ body.public .private { display: none !important; }
       </span>
       <button id="mapreset" title="Reset view">Reset view</button>
     </div>
-    <div class="maplegend">
-      <span><svg><line x1="0" y1="4" x2="26" y2="4" stroke="var(--series)" stroke-width="2"/></svg> flown (thicker = more often)</span>
-      <span id="legend-planned" class="private"><svg><line x1="0" y1="4" x2="26" y2="4" stroke="var(--accent)" stroke-width="2" stroke-dasharray="4 4"/></svg> planned</span>
-      <span>Click an airport to filter</span>
-    </div>
   </section>
 
   <section class="yearrow">
-    <div class="card cols"><h2>Flights per year</h2><svg id="c-year"></svg></div>
+    <div class="card cols"><div class="cardhead"><h2 id="h-year">Flights per year</h2><span class="spacer"></span>
+      <span class="seg sm by" data-list="years"><button data-by="flights">Flights</button><button data-by="dist"></button></span></div>
+      <svg id="c-year"></svg></div>
+    <div class="card"><h2>Records</h2><dl class="records" id="records"></dl></div>
   </section>
 
   <section class="grid3">
@@ -159,16 +154,9 @@ body.public .private { display: none !important; }
     <div class="card"><div class="cardhead"><h2>Top airlines</h2><span class="spacer"></span>
       <span class="seg sm by" data-list="airlines"><button data-by="flights">Flights</button><button data-by="dist"></button></span></div>
       <div id="l-airlines"></div></div>
-    <div class="card"><h2>Top routes</h2><div id="l-routes"></div></div>
-  </section>
-  <section class="grid3">
     <div class="card"><div class="cardhead"><h2>Aircraft</h2><span class="spacer"></span>
       <span class="seg sm by" data-list="planes"><button data-by="flights">Flights</button><button data-by="dist"></button></span></div>
       <div id="l-planes"></div></div>
-    <div class="card"><h2>Countries</h2><div id="l-countries"></div></div>
-    <div class="card">
-      <h2>Records</h2><dl class="records" id="records"></dl>
-    </div>
   </section>
 
   <section class="card private">
@@ -200,7 +188,8 @@ const EARTH_MI = 24901, MOON_MI = 238855, KM = 1.609344;
 const state = { y0: '', y1: '', airline: '', airport: '', planned: false, q: '',
   sort: { key: 'date', dir: -1 }, units: localStorage.getItem('units') || 'mi',
   mapMode: localStorage.getItem('mapMode') || 'flat', expanded: {},
-  by: { airlines: localStorage.getItem('by.airlines') || 'flights', planes: localStorage.getItem('by.planes') || 'flights' } };
+  by: { airlines: localStorage.getItem('by.airlines') || 'flights', planes: localStorage.getItem('by.planes') || 'flights',
+    years: localStorage.getItem('by.years') || 'flights' } };
 let FLIGHTS = [], AIRPORTS = new Map(), WORLD = null, WORLD_LO = null;
 const toWorld = t => ({ land: topojson.feature(t, t.objects.land), countries: topojson.feature(t, t.objects.countries).features, borders: topojson.mesh(t, t.objects.countries, (a, b) => a !== b) });
 
@@ -338,7 +327,7 @@ function colChart(sel, data, onClick) {
   svg.append('g').selectAll('line').data(ticks).join('line').attr('class', 'g')
     .attr('x1', m.l).attr('x2', W - m.r).attr('y1', y).attr('y2', y);
   svg.append('g').selectAll('text').data(ticks).join('text')
-    .attr('x', m.l - 6).attr('y', y).attr('dy', '.32em').attr('text-anchor', 'end').text(d => d);
+    .attr('x', m.l - 6).attr('y', y).attr('dy', '.32em').attr('text-anchor', 'end').text(d3.format('~s'));
   const every = Math.ceil(data.length * 30 / (W - m.l));
   const g = svg.append('g').selectAll('g').data(data).join('g')
     .attr('class', 'col' + (onClick ? ' click' : ''));
@@ -359,8 +348,11 @@ function renderCharts(list) {
   const byYearAll = filtered('year');
   const years = d3.range(+d3.min(byYearAll, f => f.year) || 0, (+d3.max(byYearAll, f => f.year) || 0) + 1).map(String);
   const yr = d3.rollup(byYearAll, v => ({ n: v.length, mi: d3.sum(v, f => f.mi) }), f => f.year);
+  // Flights or distance (in the chosen unit) per year, like the toggles on Top airlines and Aircraft.
+  const byDist = state.by.years === 'dist';
+  $('#h-year').textContent = byDist ? (state.units === 'km' ? 'Km per year' : 'Miles per year') : 'Flights per year';
   colChart('#c-year', byYearAll.length ? years.map(y => ({
-    label: y, short: "'" + y.slice(2), value: yr.get(y)?.n || 0, off: yearsOn() && !inYears(y),
+    label: y, short: "'" + y.slice(2), value: byDist ? (state.units === 'km' ? KM : 1) * (yr.get(y)?.mi || 0) : yr.get(y)?.n || 0, off: yearsOn() && !inYears(y),
     tip: `${y}\n${yr.get(y)?.n || 0} flights · ${dist(yr.get(y)?.mi || 0)}` })) : [],
     (d, ev) => {
       // Click: just that year (again: all years). Shift-click: stretch the selected range to that year.
@@ -400,11 +392,9 @@ function renderLists(list) {
   const by = id => state.by[id] === 'dist' ? f => (state.units === 'km' ? f.mi * KM : f.mi) : undefined;
   barList('#l-airlines', 'airlines', count(list, f => f.airline, by('airlines')).map(d => ({ ...d, label: d.key })),
     { onClick: d => { state.airline = state.airline === d.key ? '' : d.key; sync(); } });
-  barList('#l-routes', 'routes', count(list, f => [f.from, f.to].sort().join('–')).map(d => {
-    const [a, b] = d.key.split('–'); return { ...d, label: `${apLabel(a)} – ${apLabel(b)}`, sub: d.key };
-  }));
-  barList('#l-planes', 'planes', count(list, f => f.family || 'Not recorded', by('planes')).map(d => ({ ...d, label: d.key })));
-  barList('#l-countries', 'countries', count(list, f => [f.fromA?.country, f.toA?.country]).map(d => ({ ...d, label: d.key })));
+  // Flights without a plane type go last, whatever their count.
+  const planes = count(list, f => f.family || 'Not recorded', by('planes'));
+  barList('#l-planes', 'planes', [...planes.filter(d => d.key !== 'Not recorded'), ...planes.filter(d => d.key === 'Not recorded')].map(d => ({ ...d, label: d.key })));
 }
 
 function renderRecords(list) {
@@ -606,7 +596,6 @@ function renderMap(list) {
     })
     .on('mouseleave', () => { map.routes.classed('dim', false).selectAll('.hl').classed('hl', false); hideTip(); })
     .on('click', (ev, d) => { state.airport = state.airport === d.key ? '' : d.key; hideTip(); sync(); });
-  $('#legend-planned').hidden = !state.planned;
   drawGeo();
 }
 
