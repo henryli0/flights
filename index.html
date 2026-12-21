@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Flight log</title>
+<title>Flights</title>
 <style>
 :root {
   color-scheme: light;
@@ -27,7 +27,6 @@ body { margin: 0; background: var(--bg); color: var(--text);
 main { max-width: 1280px; margin: 0 auto; padding: 20px 20px 60px; }
 header { display: flex; align-items: baseline; gap: 12px; flex-wrap: wrap; margin-bottom: 12px; }
 h1 { font-size: 22px; margin: 0; font-weight: 650; }
-h1 .years { font-weight: 400; color: var(--text-2); }
 h2 { font-size: 13px; margin: 0 0 10px; font-weight: 600; color: var(--text-2);
   text-transform: uppercase; letter-spacing: .04em; }
 .muted { color: var(--text-2); }
@@ -113,7 +112,7 @@ body.public .private { display: none !important; }
 <body>
 <main>
   <header>
-    <h1>Flight log <span class="years" id="years"></span></h1>
+    <h1>Flights</h1>
     <span class="muted" id="source"></span>
   </header>
 
@@ -656,15 +655,16 @@ let rz; addEventListener('resize', () => { clearTimeout(rz); rz = setTimeout(() 
 
 /* ---------- load ---------- */
 (async function () {
-  const showYears = () => {
+  // Header line: years of flown flights, then where the data came from.
+  const years = () => {
     const ys = FLIGHTS.filter(f => !f.planned).map(f => f.year);
-    if (ys.length) $('#years').textContent = `(${d3.min(ys)}–${d3.max(ys)})`;
+    return ys.length ? `${d3.min(ys)}–${d3.max(ys)} · ` : '';
   };
   try {
     if (EMBED) {
       for (const a of d3.csvParse(EMBED.airports)) AIRPORTS.set(a.Code, { code: a.Code, city: a.City, country: a.Country, lat: +a.Lat, lon: +a.Lon });
-      FLIGHTS = parse(EMBED.flights); showYears();
-      $('#source').textContent = `Updated ${EMBED.updated}`;
+      FLIGHTS = parse(EMBED.flights);
+      $('#source').textContent = `${years()}Updated ${EMBED.updated}`;
       initMap(); sync();
       WORLD = toWorld(EMBED.world); WORLD_LO = toWorld(EMBED.world_lo);
       drawGeo();
@@ -673,10 +673,10 @@ let rz; addEventListener('resize', () => { clearTimeout(rz); rz = setTimeout(() 
     const [apText, res] = await Promise.all([fetch('airports.csv').then(r => r.text()), fetch('flights.csv')]);
     if (!res.ok) throw new Error('Could not load flights.csv. Start the viewer with: python3 -I viewer/serve.py');
     for (const a of d3.csvParse(apText)) AIRPORTS.set(a.Code, { code: a.Code, city: a.City, country: a.Country, lat: +a.Lat, lon: +a.Lon });
-    FLIGHTS = parse(await res.text()); showYears();
+    FLIGHTS = parse(await res.text());
     const missing = [...new Set(FLIGHTS.flatMap(f => [f.fromA ? null : f.from, f.toA ? null : f.to]).filter(Boolean))];
     const flown = FLIGHTS.filter(f => !f.planned).length;
-    $('#source').textContent = `${res.headers.get('X-Source-File') || 'flights.csv'} · ${flown} flown, ${FLIGHTS.length - flown} planned`
+    $('#source').textContent = `${years()}${res.headers.get('X-Source-File') || 'flights.csv'} · ${flown} flown, ${FLIGHTS.length - flown} planned`
       + (missing.length ? ` · not on the map (add to viewer/airports.csv): ${missing.join(', ')}` : '');
     initMap(); sync();
     d3.json(WORLD_LO_URL).then(t => { WORLD_LO = toWorld(t); }).catch(() => {});   // optional: without it the globe moves at full detail
