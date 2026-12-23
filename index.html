@@ -12,15 +12,6 @@
   --series: #257de0; --series-soft: #cce3fd; --accent: #f47230;
   --land: #e6e6e1; --land-visited: #d4d4cc; --land-line: #ffffff; --ocean: #f9fafb;
 }
-@media (prefers-color-scheme: dark) {
-  :root {
-    color-scheme: dark;
-    --bg: #111111; --surface: #191919; --border: #2e2e2e;
-    --text: #efefef; --text-2: #9c9c9c; --grid: #262626;
-    --series: #338ced; --series-soft: #0e3d7e; --accent: #e76624;
-    --land: #2b2b2b; --land-visited: #3c3c3c; --land-line: #191919; --ocean: #151515;
-  }
-}
 * { box-sizing: border-box; }
 body { margin: 0; background: var(--bg); color: var(--text);
   font: 14px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif; }
@@ -46,6 +37,7 @@ label.check { display: inline-flex; align-items: center; gap: 6px; padding: 0 4p
 .spacer { flex: 1; }
 .card { background: var(--surface); border: 1px solid var(--border); border-radius: 12px; padding: 16px; }
 .kpis { display: grid; grid-template-columns: repeat(6, 1fr); gap: 10px; margin-bottom: 10px; }
+.kpi { min-width: 0; }   /* let a card shrink below its number's width instead of widening the page */
 .kpi .v { font-size: 26px; font-weight: 650; letter-spacing: -.01em; white-space: nowrap; }
 .kpi .l { color: var(--text-2); font-size: 12px; }
 .kpi .s { color: var(--text-2); font-size: 12px; margin-top: 2px; min-height: 17px; white-space: pre-line; }
@@ -103,8 +95,16 @@ tr.planned td { color: var(--text-2); font-style: italic; }
 #error { padding: 40px; text-align: center; }
 /* Public build (scripts/build_public.py): no flight table, weekday chart or planned flights. */
 body.public .private { display: none !important; }
-@media (max-width: 900px) {
+@media (max-width: 600px) {   /* phones; the map also gets a taller box here (mapSize) */
+  main { padding: 12px 10px 40px; }
+  .kpis { grid-template-columns: repeat(2, 1fr); gap: 8px; }
+  .kpi .v { font-size: 20px; }
+  .card { padding: 12px; }
+}
+@media (max-width: 900px) and (min-width: 601px) {
   .kpis { grid-template-columns: repeat(3, 1fr); }
+}
+@media (max-width: 900px) {
   .yearrow, .grid3 { grid-template-columns: 1fr; }
 }
 </style>
@@ -439,7 +439,14 @@ function renderTable(list) {
 }
 
 /* ---------- map ---------- */
-const MW = 960, MH = 500;
+// The map's drawing box: wide on larger screens, taller on phones so the globe and map aren't a thin strip.
+const MW = 960, NARROW = matchMedia('(max-width: 600px)');
+let MH = 500;
+const markScale = () => NARROW.matches ? 1.8 : 1;   // thicker routes and airports where the map is drawn smaller
+function mapSize() {
+  MH = NARROW.matches ? 820 : 500;
+  d3.select('#map').attr('viewBox', `0 0 ${MW} ${MH}`);
+}
 const map = { svg: d3.select('#map'), k: 1, moving: false, onScreen: true };
 // While the globe moves (spin, drag, zoom) it draws the coarse outlines, ~10× cheaper; 250 ms after it stops, the detailed ones.
 let settleT;
@@ -449,6 +456,8 @@ function moving() {
 }
 function initMap() {
   const svg = map.svg;
+  mapSize();
+  NARROW.addEventListener('change', () => { mapSize(); setProjection(); sync(); });
   map.root = svg.append('g');
   map.sphere = map.root.append('path').attr('class', 'sphere');
   map.land = map.root.append('path').attr('class', 'land');
@@ -498,15 +507,28 @@ function initSpin() {
 }
 function setProjection() {
   const flat = state.mapMode === 'flat';
+  const visits = count(filtered(), f => [f.from, f.to]).filter(d => AIRPORTS.has(d.key));
+  const tall = flat && MH > MW * 0.6;
   map.proj = flat
-    ? d3.geoNaturalEarth1().fitExtent([[10, 10], [MW - 10, MH - 10]], { type: 'Sphere' })
+    // On a phone the flat map fills the box's height and is wider than it: swipe sideways to see the rest.
+    ? tall ? d3.geoNaturalEarth1().fitHeight(MH - 20, { type: 'Sphere' })
+      : d3.geoNaturalEarth1().fitExtent([[10, 10], [MW - 10, MH - 10]], { type: 'Sphere' })
     : d3.geoOrthographic().fitExtent([[10, 10], [MW - 10, MH - 10]], { type: 'Sphere' }).clipAngle(90);
   map.baseScale = map.proj.scale();
   if (!flat) {
-    const home = count(filtered(), f => [f.from, f.to])[0], a = home && AIRPORTS.get(home.key);
+    const a = visits[0] && AIRPORTS.get(visits[0].key);
     map.proj.rotate(a ? [-a.lon, -a.lat * 0.7] : [100, -30]);
   }
+  if (tall) {
+    // Centred like the full map (on longitude 0); swipe sideways for the Americas or Asia.
+    const [[x0], [x1]] = d3.geoPath(map.proj).bounds({ type: 'Sphere' });
+    const [tx, ty] = map.proj.translate();
+    map.proj.translate([tx + (MW - x0 - x1) / 2, ty + 10]);
+  }
   map.path = d3.geoPath(map.proj).pointRadius(1);
+  // Panning stays within the drawn world (wider than the box on a phone's flat map).
+  const [[bx0], [bx1]] = map.path.bounds({ type: 'Sphere' });
+  map.zoom.translateExtent(tall ? [[Math.min(0, bx0), 0], [Math.max(MW, bx1), MH]] : [[0, 0], [MW, MH]]);
   map.k = 1; map.root.attr('transform', null);
   map.svg.call(map.zoom.transform, d3.zoomIdentity);
   map.root.selectAll('path').classed('path-flat', flat);
@@ -567,7 +589,7 @@ function renderMap(list) {
   const routes = [...rmap.values()].sort((a, b) => a.n - b.n);
   for (const r of routes) r.geo = { type: 'LineString', coordinates: [[r.a.lon, r.a.lat], [r.b.lon, r.b.lat]] };
   const flat = state.mapMode === 'flat';
-  const w = d3.scaleSqrt().domain([1, Math.max(2, d3.max(routes, r => r.n) || 1)]).range([1, 4.5]);
+  const w = d3.scaleSqrt().domain([1, Math.max(2, d3.max(routes, r => r.n) || 1)]).range([1, 4.5].map(v => v * markScale()));
   const rg = map.routes.selectAll('g').data(routes, r => r.key).join('g');
   rg.selectAll('*').remove();
   rg.append('path').attr('class', r => 'route' + (r.planned === r.n ? ' planned' : '')).attr('stroke-width', r => w(r.n));
@@ -581,7 +603,7 @@ function renderMap(list) {
     });
 
   const visits = count(list, f => [f.from, f.to]).filter(d => AIRPORTS.has(d.key));
-  const rad = d3.scaleSqrt().domain([1, Math.max(2, visits[0]?.value || 1)]).range([2.2, 7]);
+  const rad = d3.scaleSqrt().domain([1, Math.max(2, visits[0]?.value || 1)]).range([2.2, 7].map(v => v * markScale()));
   const aps = visits.map(d => ({ key: d.key, n: d.value, a: AIRPORTS.get(d.key), r: rad(d.value) })).sort((a, b) => b.n - a.n);
   map.airports.selectAll('circle').data(aps, d => d.key).join('circle')
     .attr('class', d => 'airport' + (d.key === state.airport ? ' sel' : ''))
