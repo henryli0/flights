@@ -36,7 +36,7 @@ label.check { display: inline-flex; align-items: center; gap: 6px; padding: 0 4p
 .chip button { border: 0; background: none; padding: 0 6px; font-size: 16px; line-height: 1; }
 .spacer { flex: 1; }
 .card { background: var(--surface); border: 1px solid var(--border); border-radius: 12px; padding: 16px; }
-.kpis { display: grid; grid-template-columns: repeat(6, 1fr); gap: 10px; margin-bottom: 10px; }
+.kpis { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; margin-bottom: 10px; }
 .kpi { min-width: 0; }   /* let a card shrink below its number's width instead of widening the page */
 .kpi .v { font-size: 26px; font-weight: 650; letter-spacing: -.01em; white-space: nowrap; }
 .kpi .l { color: var(--text-2); font-size: 12px; }
@@ -93,7 +93,7 @@ tr.planned td { color: var(--text-2); font-style: italic; }
 #tip { position: fixed; pointer-events: none; z-index: 10; background: var(--text); color: var(--surface);
   padding: 6px 9px; border-radius: 6px; font-size: 12px; max-width: 280px; display: none; white-space: pre-line; }
 #error { padding: 40px; text-align: center; }
-/* Public build (scripts/build_public.py): no flight table, weekday chart or planned flights. */
+/* Public build (scripts/build_public.py): no flight table or planned flights. */
 body.public .private { display: none !important; }
 @media (max-width: 600px) {   /* phones; the map also gets a taller box here (mapSize) */
   main { padding: 12px 10px 40px; }
@@ -101,10 +101,8 @@ body.public .private { display: none !important; }
   .kpi .v { font-size: 20px; }
   .card { padding: 12px; }
 }
-@media (max-width: 900px) and (min-width: 601px) {
-  .kpis { grid-template-columns: repeat(3, 1fr); }
-}
 @media (max-width: 900px) {
+  .kpis { grid-template-columns: repeat(2, 1fr); }
   .yearrow, .grid3 { grid-template-columns: 1fr; }
 }
 </style>
@@ -152,7 +150,7 @@ body.public .private { display: none !important; }
     <div class="card"><div class="cardhead"><h2>Top airlines</h2><span class="spacer"></span>
       <span class="seg sm by" data-list="airlines"><button data-by="flights">Flights</button><button data-by="dist"></button></span></div>
       <div id="l-airlines"></div></div>
-    <div class="card"><div class="cardhead"><h2>Aircraft</h2><span class="spacer"></span>
+    <div class="card"><div class="cardhead"><h2>Top aircraft</h2><span class="spacer"></span>
       <span class="seg sm by" data-list="planes"><button data-by="flights">Flights</button><button data-by="dist"></button></span></div>
       <div id="l-planes"></div></div>
   </section>
@@ -295,15 +293,13 @@ function renderKpis(list) {
   const mi = d3.sum(list, f => f.mi), min = d3.sum(list, f => f.min);
   const aps = new Set(list.flatMap(f => [f.from, f.to]));
   const countries = new Set([...aps].map(c => AIRPORTS.get(c)?.country).filter(Boolean));
-  const planned = list.filter(f => f.planned).length;
+  const planned = list.filter(f => f.planned).length, airlines = new Set(list.map(f => f.airline)).size;
   const days = min / 1440;
   const items = [
-    ['Flights', num(list.length), planned ? `incl. ${planned} planned` : ''],
+    ['Flights', num(list.length), `on ${num(airlines)} airline${airlines === 1 ? '' : 's'}` + (planned ? `\nincl. ${planned} planned` : '')],
     ['Distance', dist(mi), `${(mi / EARTH_MI).toFixed(1)}× around the Earth\n${(mi / MOON_MI).toFixed(2)}× to the Moon`],
     ['Time in the air', days >= 2 ? days.toFixed(1) + ' days' : hm(min), `${num(min / 60)} hours`],
-    ['Airports', num(aps.size), ''],
-    ['Airlines', num(new Set(list.map(f => f.airline)).size), ''],
-    ['Countries', num(countries.size), 'and territories'],
+    ['Airports', num(aps.size), `in ${num(countries.size)} countr${countries.size === 1 ? 'y' : 'ies'} and territories`],
   ];
   d3.select('#kpis').html('').selectAll('div').data(items).join('div').attr('class', 'card kpi')
     .each(function (d) {
