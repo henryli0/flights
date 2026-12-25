@@ -41,6 +41,9 @@ label.check { display: inline-flex; align-items: center; gap: 6px; padding: 0 4p
 .kpi .v { font-size: 26px; font-weight: 650; letter-spacing: -.01em; white-space: nowrap; }
 .kpi .l { color: var(--text-2); font-size: 12px; }
 .kpi .s { color: var(--text-2); font-size: 12px; margin-top: 2px; min-height: 17px; white-space: pre-line; }
+.kpi.swap { cursor: pointer; }
+.kpi .equiv { min-height: 0; }
+.kpi .equiv:hover { text-decoration: underline; }
 .mapcard { padding: 0; overflow: hidden; position: relative; margin-bottom: 10px; }
 #map { display: block; width: 100%; height: auto; background: var(--surface); touch-action: none; cursor: grab; }
 .mapctl { position: absolute; top: 10px; right: 10px; display: flex; gap: 6px; }
@@ -232,6 +235,19 @@ function planeFamily(name) {
   return name;
 }
 
+// Rough cosmic-ray dose of a flight, in µSv: ~2 µSv/h at cruise on routes that stay near the equator, rising to
+// ~6.5 µSv/h on routes reaching 55° or more (less shielding by Earth's magnetic field), over the block time minus
+// 30 min of taxi, climb and descent. Latitude is the highest along the great circle. In line with published
+// estimates (JFK–LHR ≈ 40 µSv, LAX–SYD ≈ 60 µSv) but only an estimate: it ignores altitude, solar activity
+// and the geomagnetic pole's offset.
+function doseUSv(a, b, min) {
+  if (!a || !b) return 0;
+  const step = d3.geoInterpolate([a.lon, a.lat], [b.lon, b.lat]);
+  const lat = d3.max(d3.range(0, 1.0001, 1 / 16), t => Math.abs(step(t)[1]));
+  const rate = 2 + 4.5 * Math.max(0, Math.min(1, (lat - 15) / 40));
+  return rate * Math.max(0, min - 30) / 60;
+}
+
 function parse(csvText) {
   const today = new Date(Date.now() - new Date().getTimezoneOffset() * 60000).toISOString().slice(0, 10);
   return d3.csvParse(csvText.replace(/^﻿/, '')).map(r => {
@@ -247,7 +263,7 @@ function parse(csvText) {
     return { date, time, year: date.slice(0, 4),
       from: r.From, to: r.To, fromA: from, toA: to, flight: r.Flight_Number, airline: r.Airline || 'Unknown',
       plane: planeName(r.Plane), family: planeFamily(planeName(r.Plane)),
-      mi, min, planned: date > today };
+      mi, min, usv: doseUSv(from, to, min), planned: date > today };
   });
 }
 
@@ -289,8 +305,27 @@ function showTip(ev, text) {
 const hideTip = () => { tip.style.display = 'none'; };
 
 /* ---------- KPIs ---------- */
+// Crude dose equivalents for the radiation line: [effective dose in µSv, singular, plural].
+const DOSE_EQUIV = [
+  [0.1, 'banana', 'bananas'],
+  [5, 'dental X-ray', 'dental X-rays'],
+  [8.5, 'day of US natural background', 'days of US natural background'],
+  [20, 'chest X-ray', 'chest X-rays'],
+  [400, 'mammogram', 'mammograms'],
+  [1500, 'low-dose lung CT', 'low-dose lung CTs'],
+  [2000, 'head CT', 'head CTs'],
+  [3100, 'year of US natural background', 'years of US natural background'],
+  [6000, 'Tc-99m bone scan', 'Tc-99m bone scans'],
+  [7000, 'chest CT', 'chest CTs'],
+  [10000, 'abdomen/pelvis CT', 'abdomen/pelvis CTs'],
+  [14000, 'FDG PET/CT', 'FDG PET/CTs'],
+];
+let equivPick = Math.floor(Math.random() * DOSE_EQUIV.length);
+let showDose = false;
+
 function renderKpis(list) {
-  const mi = d3.sum(list, f => f.mi), min = d3.sum(list, f => f.min);
+  const mi = d3.sum(list, f => f.mi), min = d3.sum(list, f => f.min), usv = d3.sum(list, f => f.usv);
+  const sv = u => u >= 1000 ? (u / 1000).toFixed(u >= 10000 ? 0 : 1) + ' mSv' : Math.round(u) + ' µSv';
   const aps = new Set(list.flatMap(f => [f.from, f.to]));
   const countries = new Set([...aps].map(c => AIRPORTS.get(c)?.country).filter(Boolean));
   const planned = list.filter(f => f.planned).length, airlines = new Set(list.map(f => f.airline)).size;
@@ -298,7 +333,8 @@ function renderKpis(list) {
   const items = [
     ['Flights', num(list.length), `on ${num(airlines)} airline${airlines === 1 ? '' : 's'}` + (planned ? `\nincl. ${planned} planned` : '')],
     ['Distance', dist(mi), `${(mi / EARTH_MI).toFixed(1)}× around the Earth\n${(mi / MOON_MI).toFixed(2)}× to the Moon`],
-    ['Time in the air', days >= 2 ? days.toFixed(1) + ' days' : hm(min), `${num(min / 60)} hours`],
+    ['Time in the air', days >= 2 ? days.toFixed(1) + ' days' : hm(min), showDose ? `≈ ${sv(usv)} cosmic radiation` : days >= 2 ? `${num(min / 60)} hours` : '',
+      showDose ? 'Rough estimate of the extra dose from cosmic rays at cruise altitude (latitude and time in the air)' : null],
     ['Airports', num(aps.size), `in ${num(countries.size)} countr${countries.size === 1 ? 'y' : 'ies'} and territories`],
   ];
   d3.select('#kpis').html('').selectAll('div').data(items).join('div').attr('class', 'card kpi')
@@ -306,8 +342,20 @@ function renderKpis(list) {
       const el = d3.select(this);
       el.append('div').attr('class', 'l').text(d[0]);
       el.append('div').attr('class', 'v').text(d[1]);
-      el.append('div').attr('class', 's').text(d[2]);
+      el.append('div').attr('class', 's').text(d[2]).attr('title', d[3] || null);
     });
+  // Clicking the card swaps the hours for the dose and, under it, the dose as a number of something
+  // familiar (click that line for another); clicking the card again goes back.
+  d3.select('#kpis .kpi:nth-child(3)').classed('swap', true)
+    .attr('title', showDose ? 'Click for hours' : 'Click for the cosmic radiation dose')
+    .on('click', () => { showDose = !showDose; renderKpis(filtered()); });
+  const fits = DOSE_EQUIV.filter(e => usv / e[0] >= 1 && usv / e[0] <= 1e5);
+  if (showDose && fits.length) {
+    const [u, one, many] = fits[equivPick % fits.length], n = usv / u;
+    d3.select('#kpis .kpi:nth-child(3)').append('div').attr('class', 's equiv').attr('title', 'Click for another comparison')
+      .text(`≈ ${n < 9.95 ? n.toFixed(1) : num(n)} ${n < 1.05 ? one : many}`)
+      .on('click', ev => { ev.stopPropagation(); equivPick++; renderKpis(filtered()); });
+  }
 }
 
 /* ---------- column charts ---------- */
