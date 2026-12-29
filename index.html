@@ -432,12 +432,12 @@ function renderLists(list) {
   const by = id => state.by[id] === 'dist' ? f => (state.units === 'km' ? f.mi * KM : f.mi) : undefined;
   barList('#l-airlines', count(list, f => f.airline, by('airlines')).map(d => ({ ...d, label: d.key })),
     { onClick: d => { state.airline = state.airline === d.key ? '' : d.key; sync(); } });
-  // Flights without a plane type go last, whatever their count. A family with more than one type flown
+  // Flights without a plane type go last, whatever their count. Each family
   // lists its types, with their counts, in the tooltip. Click a family to filter by it.
   const planes = count(list, f => f.family || 'Not recorded', by('planes'));
   barList('#l-planes', [...planes.filter(d => d.key !== 'Not recorded'), ...planes.filter(d => d.key === 'Not recorded')].map(d => {
     const types = count(list.filter(f => f.family === d.key), f => f.plane, by('planes'));
-    return { ...d, label: d.key, title: types.length < 2 ? null : d.key + '\n' + types.map(t => `${t.key} · ${num(t.value)}`).join('\n') };
+    return { ...d, label: d.key, title: !types.length ? null : d.key + '\n' + types.map(t => `${t.key} · ${num(t.value)}`).join('\n') };
   }), { onClick: d => { state.plane = state.plane === d.key ? '' : d.key; sync(); } });
 }
 
