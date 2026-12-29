@@ -42,7 +42,7 @@ label.check { display: inline-flex; align-items: center; gap: 6px; padding: 0 4p
 .kpi .l { color: var(--text-2); font-size: 12px; }
 .kpi .s { color: var(--text-2); font-size: 12px; margin-top: 2px; min-height: 17px; white-space: pre-line; }
 .kpi.swap { cursor: pointer; }
-.kpi .equiv { min-height: 0; }
+.kpi .equiv { display: block; }
 .kpi .equiv:hover { text-decoration: underline; }
 .mapcard { padding: 0; overflow: hidden; position: relative; margin-bottom: 10px; }
 #map { display: block; width: 100%; height: auto; background: var(--surface); touch-action: none; cursor: grab; }
@@ -305,7 +305,8 @@ function showTip(ev, text) {
 const hideTip = () => { tip.style.display = 'none'; };
 
 /* ---------- KPIs ---------- */
-// Crude dose equivalents for the radiation line: [effective dose in µSv, singular, plural].
+// Crude dose equivalents for the radiation line: [effective dose in µSv, singular, plural, smallest
+// count to show (default 1)].
 const DOSE_EQUIV = [
   [0.1, 'banana', 'bananas'],
   [5, 'dental X-ray', 'dental X-rays'],
@@ -314,11 +315,10 @@ const DOSE_EQUIV = [
   [400, 'mammogram', 'mammograms'],
   [1500, 'low-dose lung CT', 'low-dose lung CTs'],
   [2000, 'head CT', 'head CTs'],
-  [3100, 'year of US natural background', 'years of US natural background'],
   [6000, 'Tc-99m bone scan', 'Tc-99m bone scans'],
   [7000, 'chest CT', 'chest CTs'],
   [10000, 'abdomen/pelvis CT', 'abdomen/pelvis CTs'],
-  [14000, 'FDG PET/CT', 'FDG PET/CTs'],
+  [14000, 'FDG PET/CT', 'FDG PET/CTs', 0.1], // shown down to a tenth of one
 ];
 let equivPick = Math.floor(Math.random() * DOSE_EQUIV.length);
 let showDose = false;
@@ -349,10 +349,10 @@ function renderKpis(list) {
   d3.select('#kpis .kpi:nth-child(3)').classed('swap', true)
     .attr('title', showDose ? 'Click for hours' : 'Click for the cosmic radiation dose')
     .on('click', () => { showDose = !showDose; renderKpis(filtered()); });
-  const fits = DOSE_EQUIV.filter(e => usv / e[0] >= 1 && usv / e[0] <= 1e5);
+  const fits = DOSE_EQUIV.filter(e => usv / e[0] >= (e[3] ?? 1) && usv / e[0] <= 1e5);
   if (showDose && fits.length) {
     const [u, one, many] = fits[equivPick % fits.length], n = usv / u;
-    d3.select('#kpis .kpi:nth-child(3)').append('div').attr('class', 's equiv').attr('title', 'Click for another comparison')
+    d3.select('#kpis .kpi:nth-child(3) .s').append('span').attr('class', 'equiv').attr('title', 'Click for another comparison')
       .text(`≈ ${n < 9.95 ? n.toFixed(1) : num(n)} ${n < 1.05 ? one : many}`)
       .on('click', ev => { ev.stopPropagation(); equivPick++; renderKpis(filtered()); });
   }
