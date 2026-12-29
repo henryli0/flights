@@ -36,14 +36,14 @@ label.check { display: inline-flex; align-items: center; gap: 6px; padding: 0 4p
 .chip button { border: 0; background: none; padding: 0 6px; font-size: 16px; line-height: 1; }
 .spacer { flex: 1; }
 .card { background: var(--surface); border: 1px solid var(--border); border-radius: 12px; padding: 16px; }
-.kpis { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; margin-bottom: 10px; }
-.kpi { min-width: 0; }   /* let a card shrink below its number's width instead of widening the page */
-.kpi .v { font-size: 26px; font-weight: 650; letter-spacing: -.01em; white-space: nowrap; }
-.kpi .l { color: var(--text-2); font-size: 12px; }
-.kpi .s { color: var(--text-2); font-size: 12px; margin-top: 2px; min-height: 17px; white-space: pre-line; }
-.kpi.swap { cursor: pointer; }
-.kpi .equiv { display: block; }
-.kpi .equiv:hover { text-decoration: underline; }
+.totals { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; margin-bottom: 10px; }
+.total { min-width: 0; }   /* let a card shrink below its number's width instead of widening the page */
+.total .v { font-size: 26px; font-weight: 650; letter-spacing: -.01em; white-space: nowrap; }
+.total .l { color: var(--text-2); font-size: 12px; }
+.total .s { color: var(--text-2); font-size: 12px; margin-top: 2px; min-height: 17px; white-space: pre-line; }
+.total.swap { cursor: pointer; }
+.total .equiv { display: block; }
+.total .equiv:hover { text-decoration: underline; }
 .mapcard { padding: 0; overflow: hidden; position: relative; margin-bottom: 10px; }
 #map { display: block; width: 100%; height: auto; background: var(--surface); touch-action: none; cursor: grab; }
 .mapctl { position: absolute; top: 10px; right: 10px; display: flex; gap: 6px; }
@@ -100,12 +100,12 @@ tr.planned td { color: var(--text-2); font-style: italic; }
 body.public .private { display: none !important; }
 @media (max-width: 600px) {   /* phones; the map also gets a taller box here (mapSize) */
   main { padding: 12px 10px 40px; }
-  .kpis { grid-template-columns: repeat(2, 1fr); gap: 8px; }
-  .kpi .v { font-size: 20px; }
+  .totals { grid-template-columns: repeat(2, 1fr); gap: 8px; }
+  .total .v { font-size: 20px; }
   .card { padding: 12px; }
 }
 @media (max-width: 900px) {
-  .kpis { grid-template-columns: repeat(2, 1fr); }
+  .totals { grid-template-columns: repeat(2, 1fr); }
   .yearrow, .grid3 { grid-template-columns: 1fr; }
 }
 </style>
@@ -117,7 +117,7 @@ body.public .private { display: none !important; }
     <span class="muted" id="source"></span>
   </header>
 
-  <section class="kpis" id="kpis"></section>
+  <section class="totals" id="totals"></section>
 
   <section class="card mapcard">
     <svg id="map" viewBox="0 0 960 500" role="img" aria-label="Map of flight routes"></svg>
@@ -306,7 +306,7 @@ function showTip(ev, text) {
 }
 const hideTip = () => { tip.style.display = 'none'; };
 
-/* ---------- KPIs ---------- */
+/* ---------- Totals ---------- */
 // Crude dose equivalents for the radiation line: [effective dose in µSv, singular, plural, smallest
 // count to show (default 1)].
 const DOSE_EQUIV = [
@@ -325,7 +325,7 @@ const DOSE_EQUIV = [
 let equivPick = Math.floor(Math.random() * DOSE_EQUIV.length);
 let showDose = false;
 
-function renderKpis(list) {
+function renderTotals(list) {
   const mi = d3.sum(list, f => f.mi), min = d3.sum(list, f => f.min), usv = d3.sum(list, f => f.usv);
   const sv = u => u >= 1000 ? (u / 1000).toFixed(u >= 10000 ? 0 : 1) + ' mSv' : Math.round(u) + ' µSv';
   const aps = new Set(list.flatMap(f => [f.from, f.to]));
@@ -339,7 +339,7 @@ function renderKpis(list) {
       showDose ? 'Rough estimate of the extra dose from cosmic rays at cruise altitude (latitude and time in the air)' : null],
     ['Airports', num(aps.size), `in ${num(countries.size)} countr${countries.size === 1 ? 'y' : 'ies'} and territories`],
   ];
-  d3.select('#kpis').html('').selectAll('div').data(items).join('div').attr('class', 'card kpi')
+  d3.select('#totals').html('').selectAll('div').data(items).join('div').attr('class', 'card total')
     .each(function (d) {
       const el = d3.select(this);
       el.append('div').attr('class', 'l').text(d[0]);
@@ -348,15 +348,15 @@ function renderKpis(list) {
     });
   // Clicking the card swaps the hours for the dose and, under it, the dose as a number of something
   // familiar (click that line for another); clicking the card again goes back.
-  d3.select('#kpis .kpi:nth-child(3)').classed('swap', true)
+  d3.select('#totals .total:nth-child(3)').classed('swap', true)
     .attr('title', showDose ? 'Click for hours' : 'Click for the cosmic radiation dose')
-    .on('click', () => { showDose = !showDose; renderKpis(filtered()); });
+    .on('click', () => { showDose = !showDose; renderTotals(filtered()); });
   const fits = DOSE_EQUIV.filter(e => usv / e[0] >= (e[3] ?? 1) && usv / e[0] <= 1e5);
   if (showDose && fits.length) {
     const [u, one, many] = fits[equivPick % fits.length], n = usv / u;
-    d3.select('#kpis .kpi:nth-child(3) .s').append('span').attr('class', 'equiv').attr('title', 'Click for another comparison')
+    d3.select('#totals .total:nth-child(3) .s').append('span').attr('class', 'equiv').attr('title', 'Click for another comparison')
       .text(`≈ ${n < 9.95 ? n.toFixed(1) : num(n)} ${n < 1.05 ? one : many}`)
-      .on('click', ev => { ev.stopPropagation(); equivPick++; renderKpis(filtered()); });
+      .on('click', ev => { ev.stopPropagation(); equivPick++; renderTotals(filtered()); });
   }
 }
 
@@ -705,7 +705,7 @@ function sync() {
 }
 function render() {
   const list = filtered();
-  renderKpis(list); renderMap(list); renderCharts(list); renderLists(list); renderRecords(list);
+  renderTotals(list); renderMap(list); renderCharts(list); renderLists(list); renderRecords(list);
   if (!EMBED) renderTable(list);
 }
 
