@@ -236,11 +236,12 @@ function planeFamily(name) {
   return name;
 }
 
-// Rough cosmic-ray dose of a flight, in µSv: ~2 µSv/h at cruise on routes that stay near the equator, rising to
+// Rough cosmic-ray dose of a flight, in µSv. A home-made heuristic, not a published model and not calibrated
+// against one (e.g. FAA CARI-7): ~2 µSv/h at cruise on routes that stay near the equator, rising linearly to
 // ~6.5 µSv/h on routes reaching 55° or more (less shielding by Earth's magnetic field), over the block time minus
-// 30 min of taxi, climb and descent. Latitude is the highest along the great circle. In line with published
-// estimates (JFK–LHR ≈ 40 µSv, LAX–SYD ≈ 60 µSv) but only an estimate: it ignores altitude, solar activity
-// and the geomagnetic pole's offset.
+// 30 min of taxi, climb and descent. The rates, breakpoints and 30 min are round numbers picked to match commonly
+// quoted figures, not fitted to data. Latitude is the highest geographic latitude along the great circle, applied
+// to the whole flight. It ignores altitude, solar activity and the geomagnetic pole's offset.
 function doseUSv(a, b, min) {
   if (!a || !b) return 0;
   const step = d3.geoInterpolate([a.lon, a.lat], [b.lon, b.lat]);
@@ -336,7 +337,7 @@ function renderTotals(list) {
     ['Flights', num(list.length), `on ${num(airlines)} airline${airlines === 1 ? '' : 's'}` + (planned ? `\nincl. ${planned} planned` : '')],
     ['Distance', dist(mi), `${(mi / EARTH_MI).toFixed(1)}× around the Earth\n${(mi / MOON_MI).toFixed(2)}× to the Moon`],
     ['Time in the air', days >= 2 ? days.toFixed(1) + ' days' : hm(min), showDose ? `≈ ${sv(usv)} cosmic radiation` : days >= 2 ? `${num(min / 60)} hours` : '',
-      showDose ? 'Rough estimate of the extra dose from cosmic rays at cruise altitude (latitude and time in the air)' : null],
+      showDose ? 'Very rough estimate of the extra dose from cosmic rays at cruise altitude, from a simple rule of thumb on latitude and time in the air (not a dosimetry model)' : null],
     ['Airports', num(aps.size), `in ${num(countries.size)} countr${countries.size === 1 ? 'y' : 'ies'} and territories`],
   ];
   d3.select('#totals').html('').selectAll('div').data(items).join('div').attr('class', 'card total')
