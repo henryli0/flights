@@ -17,11 +17,11 @@ body { margin: 0; background: var(--bg); color: var(--text);
   font: 14px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif; }
 main { max-width: 1280px; margin: 0 auto; padding: 20px 20px 60px; }
 header { display: flex; align-items: baseline; gap: 12px; flex-wrap: wrap; margin-bottom: 12px; }
-h1 { font-size: 22px; margin: 0; font-weight: 650; }
+h1 { font-size: 19px; margin: 0; font-weight: 650; }
 h2 { font-size: 13px; margin: 0 0 10px; font-weight: 600; color: var(--text-2);
   text-transform: uppercase; letter-spacing: .04em; }
 .muted { color: var(--text-2); }
-.filters { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; margin-bottom: 14px; }
+.filters { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; margin-bottom: 10px; }
 select, input[type=search], button {
   font: inherit; color: var(--text); background: var(--surface);
   border: 1px solid var(--border); border-radius: 8px; padding: 6px 10px; }
@@ -117,18 +117,6 @@ body.public .private { display: none !important; }
     <span class="muted" id="source"></span>
   </header>
 
-  <div class="filters">
-    <select id="f-year" aria-label="Year"></select>
-    <select id="f-airline" aria-label="Airline"></select>
-    <label class="check private"><input type="checkbox" id="f-planned"> Include planned</label>
-    <span id="chips"></span>
-    <button id="reset" hidden>Reset</button>
-    <span class="spacer"></span>
-    <span class="seg" id="units">
-      <button data-u="mi">mi</button><button data-u="km">km</button>
-    </span>
-  </div>
-
   <section class="kpis" id="kpis"></section>
 
   <section class="card mapcard">
@@ -140,6 +128,18 @@ body.public .private { display: none !important; }
       <button id="mapreset" title="Reset view">Reset view</button>
     </div>
   </section>
+
+  <div class="filters">
+    <select id="f-year" aria-label="Year"></select>
+    <select id="f-airline" aria-label="Airline"></select>
+    <label class="check private"><input type="checkbox" id="f-planned"> Include planned</label>
+    <span id="chips"></span>
+    <button id="reset" hidden>Reset</button>
+    <span class="spacer"></span>
+    <span class="seg" id="units">
+      <button data-u="mi">mi</button><button data-u="km">km</button>
+    </span>
+  </div>
 
   <section class="yearrow">
     <div class="card cols"><div class="cardhead"><h2 id="h-year">Flights per year</h2><span class="spacer"></span>
@@ -184,7 +184,7 @@ if (EMBED) document.body.classList.add('public');
 const EARTH_MI = 24901, MOON_MI = 238855, KM = 1.609344;
 
 // y0, y1: the selected year range ('' = open-ended, so a range reaching the first or last year stays open).
-const state = { y0: '', y1: '', airline: '', airport: '', planned: false, q: '',
+const state = { y0: '', y1: '', airline: '', airport: '', plane: '', planned: false, q: '',
   sort: { key: 'date', dir: -1 }, units: localStorage.getItem('units') || 'mi',
   mapMode: localStorage.getItem('mapMode') || 'flat',
   by: { airlines: localStorage.getItem('by.airlines') || 'flights', planes: localStorage.getItem('by.planes') || 'flights',
@@ -273,6 +273,7 @@ function filtered(skip) {
     (state.planned || !f.planned) &&
     (skip === 'year' || inYears(f.year)) &&
     (!state.airline || f.airline === state.airline) &&
+    (!state.plane || (f.family || 'Not recorded') === state.plane) &&
     (!state.airport || f.from === state.airport || f.to === state.airport));
 }
 
@@ -433,13 +434,12 @@ function renderLists(list) {
   barList('#l-airlines', count(list, f => f.airline, by('airlines')).map(d => ({ ...d, label: d.key })),
     { onClick: d => { state.airline = state.airline === d.key ? '' : d.key; sync(); } });
   // Flights without a plane type go last, whatever their count. A family with more than one type flown
-  // reads "… family" and lists its types, with their counts, in the tooltip.
+  // lists its types, with their counts, in the tooltip. Click a family to filter by it.
   const planes = count(list, f => f.family || 'Not recorded', by('planes'));
   barList('#l-planes', [...planes.filter(d => d.key !== 'Not recorded'), ...planes.filter(d => d.key === 'Not recorded')].map(d => {
     const types = count(list.filter(f => f.family === d.key), f => f.plane, by('planes'));
-    return types.length < 2 ? { ...d, label: d.key }
-      : { ...d, label: d.key + ' family', title: d.key + ' family\n' + types.map(t => `${t.key} · ${num(t.value)}`).join('\n') };
-  }));
+    return { ...d, label: d.key, title: types.length < 2 ? null : d.key + '\n' + types.map(t => `${t.key} · ${num(t.value)}`).join('\n') };
+  }), { onClick: d => { state.plane = state.plane === d.key ? '' : d.key; sync(); } });
 }
 
 function renderRecords(list) {
@@ -688,7 +688,12 @@ function sync() {
     c.append('span').text(`Airport: ${apLabel(state.airport)} (${state.airport})`);
     c.append('button').attr('aria-label', 'Clear airport filter').text('×').on('click', () => { state.airport = ''; sync(); });
   }
-  $('#reset').hidden = !(yearsOn() || state.airline || state.airport);
+  if (state.plane) {
+    const c = chips.append('span').attr('class', 'chip');
+    c.append('span').text(`Aircraft: ${state.plane}`);
+    c.append('button').attr('aria-label', 'Clear aircraft filter').text('×').on('click', () => { state.plane = ''; sync(); });
+  }
+  $('#reset').hidden = !(yearsOn() || state.airline || state.airport || state.plane);
   d3.selectAll('#units button').attr('aria-pressed', function () { return this.dataset.u === state.units; });
   d3.selectAll('.by').each(function () {
     const id = this.dataset.list;
@@ -712,7 +717,7 @@ $('#f-year').addEventListener('change', e => {
   sync();
 });
 $('#f-planned').addEventListener('change', e => { state.planned = e.target.checked; sync(); });
-$('#reset').addEventListener('click', () => { Object.assign(state, { y0: '', y1: '', airline: '', airport: '' }); sync(); });
+$('#reset').addEventListener('click', () => { Object.assign(state, { y0: '', y1: '', airline: '', airport: '', plane: '' }); sync(); });
 $('#q').addEventListener('input', e => { state.q = e.target.value; renderTable(filtered()); });
 $('#units').addEventListener('click', e => { if (e.target.dataset.u) { state.units = e.target.dataset.u; localStorage.setItem('units', state.units); sync(); } });
 document.querySelectorAll('.by').forEach(el => el.addEventListener('click', e => {
